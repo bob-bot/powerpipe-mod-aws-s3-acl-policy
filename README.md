@@ -4,7 +4,7 @@ A Powerpipe / Turbot Pipes dashboard that answers one question for an S3 bucket:
 
 - **ACLs enabled?** From Object Ownership. `BucketOwnerEnforced` means ACLs are off and only the bucket
   policy matters.
-- **Relationship graph:** every ACL grantee and bucket-policy Allow principal pointing at the bucket,
+- **Relationship graph** (bucket, role and user nodes link to their AWS Insights detail dashboards when that mod is installed): every ACL grantee and bucket-policy Allow principal pointing at the bucket,
   green when trusted (the bucket's own account), red when not (AWS groups such as AllUsers,
   AuthenticatedUsers and LogDelivery, other accounts' canonical IDs, `*`, or another account).
 - **Tables** of ACL grants and policy principals with the same verdict, plus bucket Block Public Access.

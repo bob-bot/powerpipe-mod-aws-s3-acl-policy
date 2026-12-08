@@ -45,7 +45,8 @@ dashboard "s3_bucket_access" {
       node {
         category = category.s3_access_bucket
         sql      = <<-EOQ
-          select arn as id, name as title, jsonb_build_object('ARN', arn, 'Account', account_id, 'Region', region) as properties
+          select arn as id, name as title, jsonb_build_object('ARN', arn, 'Account', account_id, 'Region', region,
+            'Link', '/aws_insights.dashboard.s3_bucket_detail?input.bucket_arn=' || replace(replace(arn, ':', '%3A'), '/', '%2F')) as properties
           from aws_s3_bucket where arn = $1
         EOQ
         args = [self.input.bucket_arn.value]
@@ -55,7 +56,7 @@ dashboard "s3_bucket_access" {
         category = category.s3_access_trusted
         sql      = <<-EOQ
           select distinct on (grantee_key) grantee_key as id, grantee_label as title,
-            jsonb_build_object('Via', via, 'Grantee', grantee, 'Verdict', verdict) as properties
+            jsonb_strip_nulls(jsonb_build_object('Via', via, 'Grantee', grantee, 'Verdict', verdict, 'Link', link)) as properties
           from (${local.s3_access_grants_sql}) g where verdict = 'trusted'
         EOQ
         args = [self.input.bucket_arn.value]
@@ -65,7 +66,7 @@ dashboard "s3_bucket_access" {
         category = category.s3_access_untrusted
         sql      = <<-EOQ
           select distinct on (grantee_key) grantee_key as id, grantee_label as title,
-            jsonb_build_object('Via', via, 'Grantee', grantee, 'Verdict', verdict) as properties
+            jsonb_strip_nulls(jsonb_build_object('Via', via, 'Grantee', grantee, 'Verdict', verdict, 'Link', link)) as properties
           from (${local.s3_access_grants_sql}) g where verdict <> 'trusted'
         EOQ
         args = [self.input.bucket_arn.value]
@@ -96,6 +97,13 @@ dashboard "s3_bucket_access" {
       width = 6
       query = query.s3_access_policy_principals
       args  = [self.input.bucket_arn.value]
+
+      column "Principal" {
+        href = "{{ .Link }}"
+      }
+      column "Link" {
+        display = "none"
+      }
     }
   }
 }
@@ -132,32 +140,46 @@ locals {
           when split_part(p, ':', 5) not in ('', b.account_id) then 'untrusted: other account'
           else 'trusted'
         end as verdict,
-        case when p = '*' then 'Anyone (*)' when split_part(p, ':', 5) <> '' then 'Account ' || split_part(p, ':', 5) else p end as grantee_label
+        case
+          when p = '*' then 'Anyone (*)'
+          when p like 'arn:aws:iam::%:role/%' then 'Role ' || split_part(p, '/', -1) || ' (' || split_part(p, ':', 5) || ')'
+          when p like 'arn:aws:iam::%:user/%' then 'User ' || split_part(p, '/', -1) || ' (' || split_part(p, ':', 5) || ')'
+          when split_part(p, ':', 5) <> '' then 'Account ' || split_part(p, ':', 5)
+          else p
+        end as grantee_label
       from b,
         jsonb_array_elements(b.policy_std -> 'Statement') s,
         jsonb_array_elements_text(coalesce(s -> 'Principal' -> 'AWS', '[]'::jsonb) || coalesce(s -> 'Principal' -> 'Service', '[]'::jsonb)) p,
         jsonb_array_elements_text(s -> 'Action') a
       where s ->> 'Effect' = 'Allow'
     )
-    select *, via || ':' || grantee as grantee_key from acl
+    select *, via || ':' || grantee as grantee_key, null::text as link from acl
     union all
-    select *, via || ':' || grantee as grantee_key from pol
+    select *, via || ':' || grantee as grantee_key,
+      case
+        when grantee like 'arn:aws:iam::%:role/%' then '/aws_insights.dashboard.iam_role_detail?input.role_arn=' || replace(replace(grantee, ':', '%3A'), '/', '%2F')
+        when grantee like 'arn:aws:iam::%:user/%' then '/aws_insights.dashboard.iam_user_detail?input.user_arn=' || replace(replace(grantee, ':', '%3A'), '/', '%2F')
+      end as link
+    from pol
   EOQ
 }
 
 category "s3_access_bucket" {
+  href  = "{{ .properties.'Link' }}"
   title = "S3 Bucket"
   color = "#3F8624"
   icon  = "heroicons-outline:archive-box"
 }
 
 category "s3_access_trusted" {
+  href  = "{{ .properties.'Link' }}"
   title = "Trusted"
   color = "#3F8624"
   icon  = "heroicons-outline:user"
 }
 
 category "s3_access_untrusted" {
+  href  = "{{ .properties.'Link' }}"
   title = "Untrusted"
   color = "#D13212"
   icon  = "heroicons-outline:exclamation-triangle"
@@ -218,9 +240,9 @@ query "s3_access_acl_grants" {
 
 query "s3_access_policy_principals" {
   sql = <<-EOQ
-    select grantee_label as "Principal", grantee as "ARN", string_agg(permission, ', ' order by permission) as "Actions", verdict as "Verdict"
+    select grantee_label as "Principal", grantee as "ARN", string_agg(permission, ', ' order by permission) as "Actions", verdict as "Verdict", link as "Link"
     from (${local.s3_access_grants_sql}) g where via = 'Policy'
-    group by grantee_label, grantee, verdict
+    group by grantee_label, grantee, verdict, link
     order by verdict desc, grantee_label;
   EOQ
 }
