@@ -1,6 +1,6 @@
-# AWS S3 Bucket Access
+# AWS S3 Bucket ACL and Policy Grants
 
-A Powerpipe / Turbot Pipes dashboard that answers one question for an S3 bucket: **who can get in?**
+A Powerpipe / Turbot Pipes dashboard that shows the grants on an S3 bucket itself: its ACL and its bucket policy. It does not cover IAM identity policies, access points, VPC endpoint policies or SCPs, which can also allow or deny access.
 
 - **ACLs enabled?** From Object Ownership. `BucketOwnerEnforced` means ACLs are off and only the bucket
   policy matters.
@@ -13,13 +13,13 @@ The AWS Insights mod graphs bucket-policy principals but not ACL grants; this da
 
 ## Use
 
-Turbot Pipes: install `github.com/bob-bot/powerpipe-mod-aws-s3-access` in the workspace, then open
-**AWS S3 Bucket Access**.
+Turbot Pipes: install `github.com/bob-bot/powerpipe-mod-aws-s3-acl-policy` in the workspace, then open
+**AWS S3 Bucket ACL and Policy Grants**.
 
 Powerpipe:
 
 ```sh
-powerpipe mod install github.com/bob-bot/powerpipe-mod-aws-s3-access
+powerpipe mod install github.com/bob-bot/powerpipe-mod-aws-s3-acl-policy
 powerpipe server
 ```
 

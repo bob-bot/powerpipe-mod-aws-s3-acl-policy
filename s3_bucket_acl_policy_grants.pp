@@ -1,6 +1,6 @@
-dashboard "s3_bucket_access" {
-  title         = "AWS S3 Bucket Access"
-  documentation = "Who can get into a bucket. ACL grants and bucket policy Allow principals, each marked trusted (the bucket's own account) or untrusted (AWS groups such as AllUsers, AuthenticatedUsers and LogDelivery, other accounts' canonical IDs, \"*\" or another account)."
+dashboard "s3_bucket_acl_policy_grants" {
+  title         = "AWS S3 Bucket ACL and Policy Grants"
+  documentation = "The grants on a bucket itself: ACL grants and bucket policy Allow principals, each marked trusted (the bucket's own account) or untrusted (AWS groups such as AllUsers, AuthenticatedUsers and LogDelivery, other accounts' canonical IDs, \"*\" or another account)."
 
   tags = {
     service = "AWS/S3"
@@ -38,7 +38,7 @@ dashboard "s3_bucket_access" {
 
   container {
     graph {
-      title     = "Who can access this bucket"
+      title     = "ACL and bucket policy grants"
       type      = "graph"
       direction = "left_right"
 
