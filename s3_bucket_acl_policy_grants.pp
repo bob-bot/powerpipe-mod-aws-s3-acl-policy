@@ -38,15 +38,14 @@ dashboard "s3_bucket_acl_policy_grants" {
 
   container {
     graph {
-      title     = "ACL and bucket policy grants"
+      title     = "ACL and Bucket Policy Grants"
       type      = "graph"
-      direction = "left_right"
+      direction = "TD"
 
       node {
         category = category.s3_access_bucket
         sql      = <<-EOQ
-          select arn as id, name as title, jsonb_build_object('ARN', arn, 'Account', account_id, 'Region', region,
-            'Link', '/aws_insights.dashboard.s3_bucket_detail?input.bucket_arn=' || replace(replace(arn, ':', '%3A'), '/', '%2F')) as properties
+          select arn as id, title as title, jsonb_build_object('Name', name, 'ARN', arn, 'Account ID', account_id, 'Region', region) as properties
           from aws_s3_bucket where arn = $1
         EOQ
         args = [self.input.bucket_arn.value]
@@ -56,7 +55,7 @@ dashboard "s3_bucket_acl_policy_grants" {
         category = category.s3_access_trusted
         sql      = <<-EOQ
           select distinct on (grantee_key) grantee_key as id, grantee_label as title,
-            jsonb_strip_nulls(jsonb_build_object('Via', via, 'Grantee', grantee, 'Verdict', verdict, 'Link', link)) as properties
+            jsonb_strip_nulls(jsonb_build_object('Grantee', grantee, 'Account ID', nullif(split_part(grantee, ':', 5), ''), 'Verdict', verdict, 'Link', link)) as properties
           from (${local.s3_access_grants_sql}) g where verdict = 'trusted'
         EOQ
         args = [self.input.bucket_arn.value]
@@ -66,7 +65,7 @@ dashboard "s3_bucket_acl_policy_grants" {
         category = category.s3_access_untrusted
         sql      = <<-EOQ
           select distinct on (grantee_key) grantee_key as id, grantee_label as title,
-            jsonb_strip_nulls(jsonb_build_object('Via', via, 'Grantee', grantee, 'Verdict', verdict, 'Link', link)) as properties
+            jsonb_strip_nulls(jsonb_build_object('Grantee', grantee, 'Account ID', nullif(split_part(grantee, ':', 5), ''), 'Verdict', verdict, 'Link', link)) as properties
           from (${local.s3_access_grants_sql}) g where verdict <> 'trusted'
         EOQ
         args = [self.input.bucket_arn.value]
@@ -75,7 +74,8 @@ dashboard "s3_bucket_acl_policy_grants" {
       edge {
         sql = <<-EOQ
           select grantee_key as from_id, $1 as to_id,
-            via || ': ' || string_agg(permission, ', ' order by permission) as title
+            case via when 'ACL' then 'acl grant' else 'policy allow' end as title,
+            jsonb_build_object(case via when 'ACL' then 'Permissions' else 'Actions' end, string_agg(permission, ', ' order by permission)) as properties
           from (${local.s3_access_grants_sql}) g
           group by grantee_key, via
         EOQ
@@ -86,14 +86,14 @@ dashboard "s3_bucket_acl_policy_grants" {
 
   container {
     table {
-      title = "ACL grants"
+      title = "ACL Grants"
       width = 6
       query = query.s3_access_acl_grants
       args  = [self.input.bucket_arn.value]
     }
 
     table {
-      title = "Bucket policy Allow principals"
+      title = "Bucket Policy Allow Principals"
       width = 6
       query = query.s3_access_policy_principals
       args  = [self.input.bucket_arn.value]
@@ -142,9 +142,8 @@ locals {
         end as verdict,
         case
           when p = '*' then 'Anyone (*)'
-          when p like 'arn:aws:iam::%:role/%' then 'Role ' || split_part(p, '/', -1) || ' (' || split_part(p, ':', 5) || ')'
-          when p like 'arn:aws:iam::%:user/%' then 'User ' || split_part(p, '/', -1) || ' (' || split_part(p, ':', 5) || ')'
-          when split_part(p, ':', 5) <> '' then 'Account ' || split_part(p, ':', 5)
+          when p like 'arn:aws:iam::%:role/%' or p like 'arn:aws:iam::%:user/%' then split_part(p, '/', -1)
+          when split_part(p, ':', 5) <> '' then split_part(p, ':', 5) || ':' || split_part(p, ':', 6)
           else p
         end as grantee_label
       from b,
@@ -165,24 +164,24 @@ locals {
 }
 
 category "s3_access_bucket" {
-  href  = "{{ .properties.'Link' }}"
+  href  = "/aws_insights.dashboard.s3_bucket_detail?input.bucket_arn={{.properties.'ARN' | @uri}}"
   title = "S3 Bucket"
-  color = "#3F8624"
-  icon  = "heroicons-outline:archive-box"
+  color = "green"
+  icon  = "cleaning_bucket"
 }
 
 category "s3_access_trusted" {
   href  = "{{ .properties.'Link' }}"
-  title = "Trusted"
-  color = "#3F8624"
-  icon  = "heroicons-outline:user"
+  title = "Trusted Grantee"
+  color = "green"
+  icon  = "verified_user"
 }
 
 category "s3_access_untrusted" {
   href  = "{{ .properties.'Link' }}"
-  title = "Untrusted"
-  color = "#D13212"
-  icon  = "heroicons-outline:exclamation-triangle"
+  title = "Untrusted Grantee"
+  color = "red"
+  icon  = "gpp_bad"
 }
 
 query "s3_access_bucket_input" {
@@ -208,14 +207,14 @@ query "s3_access_acls_enabled" {
 
 query "s3_access_untrusted_acl_grants_count" {
   sql = <<-EOQ
-    select 'Untrusted ACL grants' as label, count(*) as value, case when count(*) = 0 then 'ok' else 'alert' end as type
+    select 'Untrusted ACL Grants' as label, count(*) as value, case when count(*) = 0 then 'ok' else 'alert' end as type
     from (${local.s3_access_grants_sql}) g where via = 'ACL' and verdict <> 'trusted';
   EOQ
 }
 
 query "s3_access_untrusted_policy_principals_count" {
   sql = <<-EOQ
-    select 'Untrusted policy principals' as label, count(distinct grantee) as value, case when count(*) = 0 then 'ok' else 'alert' end as type
+    select 'Untrusted Policy Principals' as label, count(distinct grantee) as value, case when count(*) = 0 then 'ok' else 'alert' end as type
     from (${local.s3_access_grants_sql}) g where via = 'Policy' and verdict <> 'trusted';
   EOQ
 }
